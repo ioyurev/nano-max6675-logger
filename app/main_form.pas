@@ -50,7 +50,6 @@ type
     FPanelRec: TPanel;
     FLblFile: TLabel;
     FEditFile: TEdit;
-    FBtnBrowseDir: TButton;
     FBtnBrowseFile: TButton;
     FBtnRecord: TButton;
     FLblRecStatus: TLabel;
@@ -82,7 +81,6 @@ type
     procedure OnFormResize(Sender: TObject);
     procedure OnRefreshClick(Sender: TObject);
     procedure OnConnectClick(Sender: TObject);
-    procedure OnBrowseDirClick(Sender: TObject);
     procedure OnBrowseFileClick(Sender: TObject);
     procedure OnRecordClick(Sender: TObject);
     procedure OnAutoScaleClick(Sender: TObject);
@@ -182,11 +180,6 @@ begin
   MFile := TMenuItem.Create(FMainMenu);
   MFile.Caption := 'Файл';
   FMainMenu.Items.Add(MFile);
-
-  Item := TMenuItem.Create(MFile);
-  Item.Caption := 'Выбрать папку сохранения...';
-  Item.OnClick := @OnBrowseDirClick;
-  MFile.Add(Item);
 
   Item := TMenuItem.Create(MFile);
   Item.Caption := 'Выбрать файл CSV...';
@@ -350,13 +343,6 @@ begin
   FEditFile := TEdit.Create(FPanelRec);
   FEditFile.Parent := FPanelRec;
 
-  FBtnBrowseDir := TButton.Create(FPanelRec);
-  FBtnBrowseDir.Parent := FPanelRec;
-  FBtnBrowseDir.Caption := 'Выбрать папку...';
-  FBtnBrowseDir.Width := 132;
-  FBtnBrowseDir.Height := BTN_HEIGHT;
-  FBtnBrowseDir.OnClick := @OnBrowseDirClick;
-
   FBtnBrowseFile := TButton.Create(FPanelRec);
   FBtnBrowseFile.Parent := FPanelRec;
   FBtnBrowseFile.Caption := 'Выбрать файл...';
@@ -491,11 +477,9 @@ begin
   FBtnRecord.Top := 8;
   FBtnBrowseFile.Left := FBtnRecord.Left - LAYOUT_GAP - FBtnBrowseFile.Width;
   FBtnBrowseFile.Top := 8;
-  FBtnBrowseDir.Left := FBtnBrowseFile.Left - LAYOUT_GAP - FBtnBrowseDir.Width;
-  FBtnBrowseDir.Top := 8;
   FEditFile.Left := FLblFile.Left + FLblFile.Width + LAYOUT_GAP;
   FEditFile.Top := 10;
-  FEditFile.Width := Max(100, FBtnBrowseDir.Left - LAYOUT_GAP - FEditFile.Left);
+  FEditFile.Width := Max(120, FBtnBrowseFile.Left - LAYOUT_GAP - FEditFile.Left);
   FLblRecStatus.SetBounds(LAYOUT_PAD, 43, Max(200, W - 2 * LAYOUT_PAD), 20);
 end;
 
@@ -632,7 +616,6 @@ begin
     FBtnRecord.Enabled := True;
     FBtnRecord.Hint := 'Остановить запись и сбросить буфер файла CSV';
     FEditFile.Enabled := False;
-    FBtnBrowseDir.Enabled := False;
     FBtnBrowseFile.Enabled := False;
     FEditOff1.Enabled := False;
     FEditOff2.Enabled := False;
@@ -653,7 +636,6 @@ begin
     else
       FBtnRecord.Hint := 'Начать запись показаний в выбранный файл CSV';
     FEditFile.Enabled := True;
-    FBtnBrowseDir.Enabled := True;
     FBtnBrowseFile.Enabled := True;
     FEditOff1.Enabled := True;
     FEditOff2.Enabled := True;
@@ -706,20 +688,6 @@ begin
   FHasPlotStart := False;
   SaveSettings;
   UpdateConnUi;
-end;
-
-procedure TMainForm.OnBrowseDirClick(Sender: TObject);
-var
-  CurDir, ChosenDir: string;
-begin
-  CurDir := ExtractFileDir(Trim(FEditFile.Text));
-  if (CurDir = '') or (not DirectoryExists(CurDir)) then
-    CurDir := ExtractFileDir(ParamStr(0));
-  if SelectDirectory('Выберите папку для сохранения CSV', CurDir, ChosenDir) then
-  begin
-    FEditFile.Text := DefaultCsvPath(ChosenDir);
-    SaveSettings;
-  end;
 end;
 
 procedure TMainForm.OnBrowseFileClick(Sender: TObject);
