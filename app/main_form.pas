@@ -1,12 +1,13 @@
 unit main_form;
 
-{$mode objfpc}{$H+}{$codepage utf8}
+{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,
-  IniFiles, TAGraph, TASeries, serial_port, csv_logger;
+  Classes, SysUtils, Math, Forms, Controls, Graphics, Dialogs, StdCtrls,
+  ExtCtrls, Menus, IniFiles, TAGraph, TASeries, serial_port, csv_logger,
+  about_form;
 
 type
   TMainForm = class(TForm)
@@ -16,8 +17,17 @@ type
     FTimer: TTimer;
     FHasPlotStart: Boolean;
     FPlotStartMs: Cardinal;
+    FLastCsvSec: Double;
+    FOff1Valid: Boolean;
+    FOff2Valid: Boolean;
+    FOff1Val: Double;
+    FOff2Val: Double;
+    FUiReady: Boolean;
+
+    FMainMenu: TMainMenu;
 
     FPanelConn: TPanel;
+    FLblPort: TLabel;
     FCbPort: TComboBox;
     FBtnRefresh: TButton;
     FBtnConnect: TButton;
@@ -27,17 +37,28 @@ type
     FBoxT1: TGroupBox;
     FLblT1Val: TLabel;
     FLblT1Status: TLabel;
+    FLblOff1: TLabel;
     FEditOff1: TEdit;
+    FLblOff1Err: TLabel;
     FBoxT2: TGroupBox;
     FLblT2Val: TLabel;
     FLblT2Status: TLabel;
+    FLblOff2: TLabel;
     FEditOff2: TEdit;
+    FLblOff2Err: TLabel;
 
     FPanelRec: TPanel;
+    FLblFile: TLabel;
     FEditFile: TEdit;
-    FBtnBrowse: TButton;
+    FBtnBrowseDir: TButton;
+    FBtnBrowseFile: TButton;
     FBtnRecord: TButton;
     FLblRecStatus: TLabel;
+
+    FPanelChartBar: TPanel;
+    FBtnAutoScale: TButton;
+    FBtnClearPlot: TButton;
+    FLblChartNote: TLabel;
 
     FChart: TChart;
     FSeries1: TLineSeries;
@@ -46,19 +67,29 @@ type
 
     function IniPath: string;
     function DefaultCsvPath(const ADir: string): string;
+    procedure BuildMenu;
     procedure BuildUI;
+    procedure LayoutControls;
     procedure LoadSettings;
     procedure SaveSettings;
     procedure RefreshPorts;
-    function ReadOffsets(out O1, O2: Double): Boolean;
+    procedure ValidateOffsets;
+    procedure ShowNotice(const ATitle, AText: string; ADlgType: TMsgDlgType);
     procedure UpdateConnUi;
     procedure UpdateRecUi(ALastSec: Double);
     procedure TrimSeriesIfNeeded(ASeries: TLineSeries);
 
+    procedure OnFormResize(Sender: TObject);
     procedure OnRefreshClick(Sender: TObject);
     procedure OnConnectClick(Sender: TObject);
-    procedure OnBrowseClick(Sender: TObject);
+    procedure OnBrowseDirClick(Sender: TObject);
+    procedure OnBrowseFileClick(Sender: TObject);
     procedure OnRecordClick(Sender: TObject);
+    procedure OnAutoScaleClick(Sender: TObject);
+    procedure OnClearPlotClick(Sender: TObject);
+    procedure OnAboutClick(Sender: TObject);
+    procedure OnExitClick(Sender: TObject);
+    procedure OnOffsetChanged(Sender: TObject);
     procedure OnPollTimer(Sender: TObject);
     procedure OnFormCloseQuery(Sender: TObject; var CanClose: Boolean);
   public
@@ -73,21 +104,36 @@ implementation
 
 const
   MAX_CHART_POINTS = 2400;  // ~10 минут при частоте 4 Гц.
+  LAYOUT_PAD = 12;
+  LAYOUT_GAP = 8;
+  BTN_HEIGHT = 28;
+  INVALID_BG_COLOR = TColor($00D0D0FF);  // Светло-красный (BGR).
 
 constructor TMainForm.Create(TheOwner: TComponent);
 begin
   inherited CreateNew(TheOwner);
+  FUiReady := False;
   FSerial := TWinSerialPort.Create;
   FLogger := TCsvLogger.Create;
   FHasPlotStart := False;
   FPlotStartMs := 0;
+  FLastCsvSec := 0.0;
+  FOff1Valid := True;
+  FOff2Valid := True;
+  FOff1Val := 0.0;
+  FOff2Val := 0.0;
 
+  BuildMenu;
   BuildUI;
   LoadSettings;
+  ValidateOffsets;
   RefreshPorts;
   UpdateConnUi;
   UpdateRecUi(0.0);
 
+  FUiReady := True;
+  LayoutControls;
+  OnResize := @OnFormResize;
   OnCloseQuery := @OnFormCloseQuery;
 
   FTimer := TTimer.Create(Self);
@@ -122,189 +168,246 @@ begin
     FormatDateTime('yyyy-mm-dd_hh-nn-ss', Now) + '.csv';
 end;
 
-procedure TMainForm.BuildUI;
-var
-  Lbl: TLabel;
+procedure TMainForm.ShowNotice(const ATitle, AText: string; ADlgType: TMsgDlgType);
 begin
-  Caption := 'Nano MAX6675 Logger (2x тип K)';
-  Width := 820;
-  Height := 580;
-  Constraints.MinWidth := 680;
-  Constraints.MinHeight := 460;
+  QuestionDlg(ATitle, AText, ADlgType, [mrOk, 'Понятно', 'IsDefault'], 0);
+end;
+
+procedure TMainForm.BuildMenu;
+var
+  MFile, MHelp, Item: TMenuItem;
+begin
+  FMainMenu := TMainMenu.Create(Self);
+
+  MFile := TMenuItem.Create(FMainMenu);
+  MFile.Caption := 'Файл';
+  FMainMenu.Items.Add(MFile);
+
+  Item := TMenuItem.Create(MFile);
+  Item.Caption := 'Выбрать папку сохранения...';
+  Item.OnClick := @OnBrowseDirClick;
+  MFile.Add(Item);
+
+  Item := TMenuItem.Create(MFile);
+  Item.Caption := 'Выбрать файл CSV...';
+  Item.OnClick := @OnBrowseFileClick;
+  MFile.Add(Item);
+
+  Item := TMenuItem.Create(MFile);
+  Item.Caption := '-';
+  MFile.Add(Item);
+
+  Item := TMenuItem.Create(MFile);
+  Item.Caption := 'Выход';
+  Item.OnClick := @OnExitClick;
+  MFile.Add(Item);
+
+  MHelp := TMenuItem.Create(FMainMenu);
+  MHelp.Caption := 'Справка';
+  FMainMenu.Items.Add(MHelp);
+
+  Item := TMenuItem.Create(MHelp);
+  Item.Caption := 'О программе...';
+  Item.OnClick := @OnAboutClick;
+  MHelp.Add(Item);
+
+  Menu := FMainMenu;
+end;
+
+procedure TMainForm.BuildUI;
+begin
+  Caption := APP_TITLE + ' v' + APP_VERSION + ' (2x тип K)';
+  ClientWidth := 880;
+  ClientHeight := 580;
+  Constraints.MinWidth := 700;
+  Constraints.MinHeight := 480;
   Position := poScreenCenter;
+  ShowHint := True;
 
   // 1. Панель подключения COM-порта
   FPanelConn := TPanel.Create(Self);
   FPanelConn.Parent := Self;
   FPanelConn.Align := alTop;
-  FPanelConn.Height := 46;
+  FPanelConn.Height := 48;
   FPanelConn.BevelOuter := bvNone;
 
-  Lbl := TLabel.Create(FPanelConn);
-  Lbl.Parent := FPanelConn;
-  Lbl.Caption := 'COM-порт:';
-  Lbl.Left := 12;
-  Lbl.Top := 15;
+  FLblPort := TLabel.Create(FPanelConn);
+  FLblPort.Parent := FPanelConn;
+  FLblPort.Caption := 'COM-порт:';
+  FLblPort.AutoSize := True;
 
   FCbPort := TComboBox.Create(FPanelConn);
   FCbPort.Parent := FPanelConn;
   FCbPort.Style := csDropDownList;
-  FCbPort.Left := 78;
-  FCbPort.Top := 11;
   FCbPort.Width := 110;
 
   FBtnRefresh := TButton.Create(FPanelConn);
   FBtnRefresh.Parent := FPanelConn;
   FBtnRefresh.Caption := 'Обновить';
-  FBtnRefresh.Left := 196;
-  FBtnRefresh.Top := 10;
-  FBtnRefresh.Width := 86;
-  FBtnRefresh.Height := 26;
+  FBtnRefresh.Width := 90;
+  FBtnRefresh.Height := BTN_HEIGHT;
   FBtnRefresh.OnClick := @OnRefreshClick;
 
   FBtnConnect := TButton.Create(FPanelConn);
   FBtnConnect.Parent := FPanelConn;
   FBtnConnect.Caption := 'Подключить';
-  FBtnConnect.Left := 290;
-  FBtnConnect.Top := 10;
-  FBtnConnect.Width := 108;
-  FBtnConnect.Height := 26;
+  FBtnConnect.Width := 112;
+  FBtnConnect.Height := BTN_HEIGHT;
   FBtnConnect.OnClick := @OnConnectClick;
 
   FLblConnStatus := TLabel.Create(FPanelConn);
   FLblConnStatus.Parent := FPanelConn;
-  FLblConnStatus.Left := 412;
-  FLblConnStatus.Top := 15;
+  FLblConnStatus.AutoSize := False;
   FLblConnStatus.Font.Style := [fsBold];
 
   // 2. Карточки крупных показаний T1 и T2
   FPanelCards := TPanel.Create(Self);
   FPanelCards.Parent := Self;
   FPanelCards.Align := alTop;
-  FPanelCards.Height := 118;
+  FPanelCards.Height := 124;
   FPanelCards.BevelOuter := bvNone;
 
   FBoxT1 := TGroupBox.Create(FPanelCards);
   FBoxT1.Parent := FPanelCards;
   FBoxT1.Caption := 'Канал 1 (D10)';
-  FBoxT1.Left := 12;
-  FBoxT1.Top := 4;
-  FBoxT1.Width := 386;
-  FBoxT1.Height := 106;
-  FBoxT1.Anchors := [akTop, akLeft];
 
   FLblT1Val := TLabel.Create(FBoxT1);
   FLblT1Val.Parent := FBoxT1;
   FLblT1Val.Caption := '--- °C';
-  FLblT1Val.Left := 14;
-  FLblT1Val.Top := 16;
-  FLblT1Val.Font.Size := 26;
+  FLblT1Val.Font.Size := 24;
   FLblT1Val.Font.Style := [fsBold];
   FLblT1Val.Font.Color := clMaroon;
 
   FLblT1Status := TLabel.Create(FBoxT1);
   FLblT1Status.Parent := FBoxT1;
   FLblT1Status.Caption := 'Статус: ожидание';
-  FLblT1Status.Left := 14;
-  FLblT1Status.Top := 66;
 
-  Lbl := TLabel.Create(FBoxT1);
-  Lbl.Parent := FBoxT1;
-  Lbl.Caption := 'Смещение, °C:';
-  Lbl.Left := 220;
-  Lbl.Top := 26;
+  FLblOff1 := TLabel.Create(FBoxT1);
+  FLblOff1.Parent := FBoxT1;
+  FLblOff1.Caption := 'Смещение, °C:';
+  FLblOff1.AutoSize := True;
 
   FEditOff1 := TEdit.Create(FBoxT1);
   FEditOff1.Parent := FBoxT1;
   FEditOff1.Text := '0.00';
-  FEditOff1.Left := 220;
-  FEditOff1.Top := 46;
-  FEditOff1.Width := 90;
+  FEditOff1.Width := 104;
+  FEditOff1.ShowHint := True;
+  FEditOff1.Hint := 'Прибавляется к сырому значению (фиксируется при старте записи)';
+
+  FLblOff1Err := TLabel.Create(FBoxT1);
+  FLblOff1Err.Parent := FBoxT1;
+  FLblOff1Err.Caption := '';
+  FLblOff1Err.Font.Color := clRed;
 
   FBoxT2 := TGroupBox.Create(FPanelCards);
   FBoxT2.Parent := FPanelCards;
   FBoxT2.Caption := 'Канал 2 (D9)';
-  FBoxT2.Left := 412;
-  FBoxT2.Top := 4;
-  FBoxT2.Width := 396;
-  FBoxT2.Height := 106;
-  FBoxT2.Anchors := [akTop, akLeft, akRight];
 
   FLblT2Val := TLabel.Create(FBoxT2);
   FLblT2Val.Parent := FBoxT2;
   FLblT2Val.Caption := '--- °C';
-  FLblT2Val.Left := 14;
-  FLblT2Val.Top := 16;
-  FLblT2Val.Font.Size := 26;
+  FLblT2Val.Font.Size := 24;
   FLblT2Val.Font.Style := [fsBold];
   FLblT2Val.Font.Color := clNavy;
 
   FLblT2Status := TLabel.Create(FBoxT2);
   FLblT2Status.Parent := FBoxT2;
   FLblT2Status.Caption := 'Статус: ожидание';
-  FLblT2Status.Left := 14;
-  FLblT2Status.Top := 66;
 
-  Lbl := TLabel.Create(FBoxT2);
-  Lbl.Parent := FBoxT2;
-  Lbl.Caption := 'Смещение, °C:';
-  Lbl.Left := 220;
-  Lbl.Top := 26;
+  FLblOff2 := TLabel.Create(FBoxT2);
+  FLblOff2.Parent := FBoxT2;
+  FLblOff2.Caption := 'Смещение, °C:';
+  FLblOff2.AutoSize := True;
 
   FEditOff2 := TEdit.Create(FBoxT2);
   FEditOff2.Parent := FBoxT2;
   FEditOff2.Text := '0.00';
-  FEditOff2.Left := 220;
-  FEditOff2.Top := 46;
-  FEditOff2.Width := 90;
+  FEditOff2.Width := 104;
+  FEditOff2.ShowHint := True;
+  FEditOff2.Hint := 'Прибавляется к сырому значению (фиксируется при старте записи)';
 
-  // 3. Панель записи CSV
+  FLblOff2Err := TLabel.Create(FBoxT2);
+  FLblOff2Err.Parent := FBoxT2;
+  FLblOff2Err.Caption := '';
+  FLblOff2Err.Font.Color := clRed;
+
+  // Привязываем обработчики после создания всех элементов карточек.
+  FEditOff1.OnChange := @OnOffsetChanged;
+  FEditOff2.OnChange := @OnOffsetChanged;
+
+  // 3. Панель пути сохранения и записи CSV
   FPanelRec := TPanel.Create(Self);
   FPanelRec.Parent := Self;
   FPanelRec.Align := alTop;
-  FPanelRec.Height := 64;
+  FPanelRec.Height := 70;
   FPanelRec.BevelOuter := bvNone;
 
-  Lbl := TLabel.Create(FPanelRec);
-  Lbl.Parent := FPanelRec;
-  Lbl.Caption := 'Файл CSV:';
-  Lbl.Left := 12;
-  Lbl.Top := 10;
+  FLblFile := TLabel.Create(FPanelRec);
+  FLblFile.Parent := FPanelRec;
+  FLblFile.Caption := 'Файл CSV:';
+  FLblFile.AutoSize := True;
 
   FEditFile := TEdit.Create(FPanelRec);
   FEditFile.Parent := FPanelRec;
-  FEditFile.Left := 78;
-  FEditFile.Top := 6;
-  FEditFile.Width := 500;
-  FEditFile.Anchors := [akTop, akLeft, akRight];
 
-  FBtnBrowse := TButton.Create(FPanelRec);
-  FBtnBrowse.Parent := FPanelRec;
-  FBtnBrowse.Caption := 'Обзор...';
-  FBtnBrowse.Left := 586;
-  FBtnBrowse.Top := 5;
-  FBtnBrowse.Width := 82;
-  FBtnBrowse.Height := 26;
-  FBtnBrowse.Anchors := [akTop, akRight];
-  FBtnBrowse.OnClick := @OnBrowseClick;
+  FBtnBrowseDir := TButton.Create(FPanelRec);
+  FBtnBrowseDir.Parent := FPanelRec;
+  FBtnBrowseDir.Caption := 'Выбрать папку...';
+  FBtnBrowseDir.Width := 132;
+  FBtnBrowseDir.Height := BTN_HEIGHT;
+  FBtnBrowseDir.OnClick := @OnBrowseDirClick;
+
+  FBtnBrowseFile := TButton.Create(FPanelRec);
+  FBtnBrowseFile.Parent := FPanelRec;
+  FBtnBrowseFile.Caption := 'Выбрать файл...';
+  FBtnBrowseFile.Width := 136;
+  FBtnBrowseFile.Height := BTN_HEIGHT;
+  FBtnBrowseFile.OnClick := @OnBrowseFileClick;
 
   FBtnRecord := TButton.Create(FPanelRec);
   FBtnRecord.Parent := FPanelRec;
   FBtnRecord.Caption := 'Старт записи';
-  FBtnRecord.Left := 676;
-  FBtnRecord.Top := 5;
-  FBtnRecord.Width := 130;
-  FBtnRecord.Height := 26;
-  FBtnRecord.Anchors := [akTop, akRight];
+  FBtnRecord.Width := 126;
+  FBtnRecord.Height := BTN_HEIGHT;
+  FBtnRecord.ShowHint := True;
   FBtnRecord.OnClick := @OnRecordClick;
 
   FLblRecStatus := TLabel.Create(FPanelRec);
   FLblRecStatus.Parent := FPanelRec;
-  FLblRecStatus.Left := 12;
-  FLblRecStatus.Top := 38;
+  FLblRecStatus.AutoSize := False;
   FLblRecStatus.Font.Style := [fsBold];
 
-  // 4. Живой график TAChart
+  // 4. Полоса управления графиком и TAChart
+  FPanelChartBar := TPanel.Create(Self);
+  FPanelChartBar.Parent := Self;
+  FPanelChartBar.Align := alTop;
+  FPanelChartBar.Height := 36;
+  FPanelChartBar.BevelOuter := bvNone;
+
+  FBtnAutoScale := TButton.Create(FPanelChartBar);
+  FBtnAutoScale.Parent := FPanelChartBar;
+  FBtnAutoScale.Caption := 'Автомасштаб';
+  FBtnAutoScale.Width := 112;
+  FBtnAutoScale.Height := 26;
+  FBtnAutoScale.Left := LAYOUT_PAD;
+  FBtnAutoScale.Top := 5;
+  FBtnAutoScale.OnClick := @OnAutoScaleClick;
+
+  FBtnClearPlot := TButton.Create(FPanelChartBar);
+  FBtnClearPlot.Parent := FPanelChartBar;
+  FBtnClearPlot.Caption := 'Очистить график';
+  FBtnClearPlot.Width := 126;
+  FBtnClearPlot.Height := 26;
+  FBtnClearPlot.Left := FBtnAutoScale.Left + FBtnAutoScale.Width + LAYOUT_GAP;
+  FBtnClearPlot.Top := 5;
+  FBtnClearPlot.OnClick := @OnClearPlotClick;
+
+  FLblChartNote := TLabel.Create(FPanelChartBar);
+  FLblChartNote.Parent := FPanelChartBar;
+  FLblChartNote.Caption := 'На графике последние 10 мин; в CSV пишутся все точки.';
+  FLblChartNote.Left := FBtnClearPlot.Left + FBtnClearPlot.Width + 14;
+  FLblChartNote.Top := 10;
+
   FChart := TChart.Create(Self);
   FChart.Parent := Self;
   FChart.Align := alClient;
@@ -336,6 +439,71 @@ begin
   FSaveDlg.Options := [ofOverwritePrompt, ofPathMustExist, ofEnableSizing];
 end;
 
+procedure TMainForm.LayoutControls;
+var
+  W, CardW, InnerW: Integer;
+begin
+  if not FUiReady then
+    Exit;
+  W := ClientWidth;
+
+  // Панель подключения
+  FLblPort.Left := LAYOUT_PAD;
+  FLblPort.Top := 16;
+  FCbPort.Left := FLblPort.Left + FLblPort.Width + LAYOUT_GAP;
+  FCbPort.Top := 12;
+  FBtnRefresh.Left := FCbPort.Left + FCbPort.Width + LAYOUT_GAP;
+  FBtnRefresh.Top := 10;
+  FBtnConnect.Left := FBtnRefresh.Left + FBtnRefresh.Width + LAYOUT_GAP;
+  FBtnConnect.Top := 10;
+  FLblConnStatus.Left := FBtnConnect.Left + FBtnConnect.Width + 14;
+  FLblConnStatus.Top := 16;
+  FLblConnStatus.Width := Max(80, W - LAYOUT_PAD - FLblConnStatus.Left);
+  FLblConnStatus.Height := 20;
+
+  // Две карточки поровну
+  CardW := Max(280, (W - 3 * LAYOUT_PAD) div 2);
+  FBoxT1.SetBounds(LAYOUT_PAD, 4, CardW, 114);
+  FBoxT2.SetBounds(2 * LAYOUT_PAD + CardW, 4, W - 3 * LAYOUT_PAD - CardW, 114);
+
+  InnerW := FBoxT1.ClientWidth;
+  FLblT1Val.SetBounds(12, 14, Max(120, InnerW - 138), 44);
+  FLblT1Status.SetBounds(12, 66, Max(120, InnerW - 138), 20);
+  FLblOff1.Left := InnerW - 118;
+  FLblOff1.Top := 20;
+  FEditOff1.Left := InnerW - 118;
+  FEditOff1.Top := 40;
+  FLblOff1Err.SetBounds(InnerW - 118, 66, 108, 20);
+
+  InnerW := FBoxT2.ClientWidth;
+  FLblT2Val.SetBounds(12, 14, Max(120, InnerW - 138), 44);
+  FLblT2Status.SetBounds(12, 66, Max(120, InnerW - 138), 20);
+  FLblOff2.Left := InnerW - 118;
+  FLblOff2.Top := 20;
+  FEditOff2.Left := InnerW - 118;
+  FEditOff2.Top := 40;
+  FLblOff2Err.SetBounds(InnerW - 118, 66, 108, 20);
+
+  // Панель записи CSV — кнопки выровнены справа налево без выхода за границу
+  FLblFile.Left := LAYOUT_PAD;
+  FLblFile.Top := 13;
+  FBtnRecord.Left := W - LAYOUT_PAD - FBtnRecord.Width;
+  FBtnRecord.Top := 8;
+  FBtnBrowseFile.Left := FBtnRecord.Left - LAYOUT_GAP - FBtnBrowseFile.Width;
+  FBtnBrowseFile.Top := 8;
+  FBtnBrowseDir.Left := FBtnBrowseFile.Left - LAYOUT_GAP - FBtnBrowseDir.Width;
+  FBtnBrowseDir.Top := 8;
+  FEditFile.Left := FLblFile.Left + FLblFile.Width + LAYOUT_GAP;
+  FEditFile.Top := 10;
+  FEditFile.Width := Max(100, FBtnBrowseDir.Left - LAYOUT_GAP - FEditFile.Left);
+  FLblRecStatus.SetBounds(LAYOUT_PAD, 43, Max(200, W - 2 * LAYOUT_PAD), 20);
+end;
+
+procedure TMainForm.OnFormResize(Sender: TObject);
+begin
+  LayoutControls;
+end;
+
 procedure TMainForm.LoadSettings;
 var
   Ini: TIniFile;
@@ -361,16 +529,19 @@ begin
   SaveDir := ExtractFileDir(Trim(FEditFile.Text));
   Ini := TIniFile.Create(IniPath);
   try
-    if FCbPort.Text <> '' then
-      Ini.WriteString('Settings', 'Port', FCbPort.Text);
-    if SaveDir <> '' then
-      Ini.WriteString('Settings', 'SaveDir', SaveDir);
-    Ini.WriteString('Settings', 'Offset1', Trim(FEditOff1.Text));
-    Ini.WriteString('Settings', 'Offset2', Trim(FEditOff2.Text));
-  except
-    // Если каталог запуска защищён от записи, просто пропускаем сохранение .ini.
+    try
+      if FCbPort.Text <> '' then
+        Ini.WriteString('Settings', 'Port', FCbPort.Text);
+      if SaveDir <> '' then
+        Ini.WriteString('Settings', 'SaveDir', SaveDir);
+      Ini.WriteString('Settings', 'Offset1', Trim(FEditOff1.Text));
+      Ini.WriteString('Settings', 'Offset2', Trim(FEditOff2.Text));
+    except
+      // Каталог запуска может быть защищён от записи (например, Program Files).
+    end;
+  finally
+    Ini.Free;
   end;
-  Ini.Free;
 end;
 
 procedure TMainForm.RefreshPorts;
@@ -393,19 +564,37 @@ begin
     FCbPort.ItemIndex := 0;
 end;
 
-function TMainForm.ReadOffsets(out O1, O2: Double): Boolean;
+procedure TMainForm.ValidateOffsets;
 begin
-  if not ParseOffsetText(FEditOff1.Text, O1) then
+  FOff1Valid := ParseOffsetText(FEditOff1.Text, FOff1Val);
+  if FOff1Valid then
   begin
-    MessageDlg('Ошибка ввода', 'Некорректное смещение канала 1.', mtWarning, [mbOK], 0);
-    Exit(False);
-  end;
-  if not ParseOffsetText(FEditOff2.Text, O2) then
+    FEditOff1.Color := clWindow;
+    FLblOff1Err.Caption := '';
+  end
+  else
   begin
-    MessageDlg('Ошибка ввода', 'Некорректное смещение канала 2.', mtWarning, [mbOK], 0);
-    Exit(False);
+    FEditOff1.Color := INVALID_BG_COLOR;
+    FLblOff1Err.Caption := 'Неверное число';
   end;
-  Result := True;
+
+  FOff2Valid := ParseOffsetText(FEditOff2.Text, FOff2Val);
+  if FOff2Valid then
+  begin
+    FEditOff2.Color := clWindow;
+    FLblOff2Err.Caption := '';
+  end
+  else
+  begin
+    FEditOff2.Color := INVALID_BG_COLOR;
+    FLblOff2Err.Caption := 'Неверное число';
+  end;
+end;
+
+procedure TMainForm.OnOffsetChanged(Sender: TObject);
+begin
+  ValidateOffsets;
+  UpdateRecUi(FLastCsvSec);
 end;
 
 procedure TMainForm.UpdateConnUi;
@@ -426,24 +615,29 @@ begin
     FLblConnStatus.Caption := 'Отключено';
     FLblConnStatus.Font.Color := clRed;
   end;
+  UpdateRecUi(FLastCsvSec);
 end;
 
 procedure TMainForm.UpdateRecUi(ALastSec: Double);
 var
   TotalSec: Integer;
 begin
+  FLastCsvSec := ALastSec;
   if FLogger.Active then
   begin
     TotalSec := Trunc(ALastSec);
     if TotalSec < 0 then
       TotalSec := 0;
     FBtnRecord.Caption := 'Стоп записи';
+    FBtnRecord.Enabled := True;
+    FBtnRecord.Hint := 'Остановить запись и сбросить буфер файла CSV';
     FEditFile.Enabled := False;
-    FBtnBrowse.Enabled := False;
+    FBtnBrowseDir.Enabled := False;
+    FBtnBrowseFile.Enabled := False;
     FEditOff1.Enabled := False;
     FEditOff2.Enabled := False;
     FLblRecStatus.Caption := Format(
-      'Запись: %d т. (%2.2d:%2.2d) -> %s',
+      'Запись активна: %d т. (%2.2d:%2.2d) — %s',
       [FLogger.PointCount, TotalSec div 60, TotalSec mod 60, ExtractFileName(FLogger.FilePath)]
     );
     FLblRecStatus.Font.Color := clRed;
@@ -451,8 +645,16 @@ begin
   else
   begin
     FBtnRecord.Caption := 'Старт записи';
+    FBtnRecord.Enabled := FSerial.IsOpen and FOff1Valid and FOff2Valid;
+    if not FSerial.IsOpen then
+      FBtnRecord.Hint := 'Сначала подключитесь к COM-порту Arduino Nano'
+    else if (not FOff1Valid) or (not FOff2Valid) then
+      FBtnRecord.Hint := 'Исправьте значение смещения (допустимы точка и запятая)'
+    else
+      FBtnRecord.Hint := 'Начать запись показаний в выбранный файл CSV';
     FEditFile.Enabled := True;
-    FBtnBrowse.Enabled := True;
+    FBtnBrowseDir.Enabled := True;
+    FBtnBrowseFile.Enabled := True;
     FEditOff1.Enabled := True;
     FEditOff2.Enabled := True;
     FLblRecStatus.Caption := 'Запись не ведётся';
@@ -476,10 +678,7 @@ begin
   if FSerial.IsOpen then
   begin
     if FLogger.Active then
-    begin
       FLogger.Stop;
-      UpdateRecUi(0.0);
-    end;
     FSerial.Close;
     FHasPlotStart := False;
     UpdateConnUi;
@@ -488,13 +687,17 @@ begin
 
   if FCbPort.Text = '' then
   begin
-    MessageDlg('COM-порт не выбран', 'Подключите Arduino Nano и нажмите «Обновить».', mtInformation, [mbOK], 0);
+    ShowNotice(
+      'COM-порт не выбран',
+      'Подключите Arduino Nano к USB и нажмите «Обновить».',
+      mtInformation
+    );
     Exit;
   end;
 
   if not FSerial.Open(FCbPort.Text, 115200) then
   begin
-    MessageDlg('Ошибка подключения', FSerial.LastError, mtError, [mbOK], 0);
+    ShowNotice('Ошибка подключения', FSerial.LastError, mtError);
     Exit;
   end;
 
@@ -505,7 +708,21 @@ begin
   UpdateConnUi;
 end;
 
-procedure TMainForm.OnBrowseClick(Sender: TObject);
+procedure TMainForm.OnBrowseDirClick(Sender: TObject);
+var
+  CurDir, ChosenDir: string;
+begin
+  CurDir := ExtractFileDir(Trim(FEditFile.Text));
+  if (CurDir = '') or (not DirectoryExists(CurDir)) then
+    CurDir := ExtractFileDir(ParamStr(0));
+  if SelectDirectory('Выберите папку для сохранения CSV', CurDir, ChosenDir) then
+  begin
+    FEditFile.Text := DefaultCsvPath(ChosenDir);
+    SaveSettings;
+  end;
+end;
+
+procedure TMainForm.OnBrowseFileClick(Sender: TObject);
 var
   CurPath: string;
 begin
@@ -516,12 +733,14 @@ begin
     FSaveDlg.FileName := ExtractFileName(CurPath);
   end;
   if FSaveDlg.Execute then
+  begin
     FEditFile.Text := FSaveDlg.FileName;
+    SaveSettings;
+  end;
 end;
 
 procedure TMainForm.OnRecordClick(Sender: TObject);
 var
-  O1, O2: Double;
   TargetPath: string;
 begin
   if FLogger.Active then
@@ -534,20 +753,28 @@ begin
 
   if not FSerial.IsOpen then
   begin
-    MessageDlg('Нет подключения', 'Сначала подключитесь к COM-порту Arduino Nano.', mtWarning, [mbOK], 0);
+    ShowNotice('Нет подключения', 'Сначала подключитесь к COM-порту Arduino Nano.', mtWarning);
     Exit;
   end;
-  if not ReadOffsets(O1, O2) then
+  ValidateOffsets;
+  if (not FOff1Valid) or (not FOff2Valid) then
+  begin
+    ShowNotice(
+      'Некорректное смещение',
+      'Исправьте выделенное поле смещения (допустимы точка и запятая).',
+      mtWarning
+    );
     Exit;
+  end;
 
   TargetPath := Trim(FEditFile.Text);
   if TargetPath = '' then
     TargetPath := DefaultCsvPath('');
   FEditFile.Text := TargetPath;
 
-  if not FLogger.Start(TargetPath, FSerial.PortName, O1, O2) then
+  if not FLogger.Start(TargetPath, FSerial.PortName, FOff1Val, FOff2Val) then
   begin
-    MessageDlg('Ошибка записи', FLogger.LastError, mtError, [mbOK], 0);
+    ShowNotice('Ошибка записи', FLogger.LastError, mtError);
     Exit;
   end;
 
@@ -558,12 +785,33 @@ begin
   UpdateRecUi(0.0);
 end;
 
+procedure TMainForm.OnAutoScaleClick(Sender: TObject);
+begin
+  FChart.ZoomFull;
+end;
+
+procedure TMainForm.OnClearPlotClick(Sender: TObject);
+begin
+  FSeries1.Clear;
+  FSeries2.Clear;
+  FHasPlotStart := False;
+end;
+
+procedure TMainForm.OnAboutClick(Sender: TObject);
+begin
+  ShowAboutDialog(Self);
+end;
+
+procedure TMainForm.OnExitClick(Sender: TObject);
+begin
+  Close;
+end;
+
 procedure TMainForm.OnPollTimer(Sender: TObject);
 var
   Lines: TStringList;
   I: Integer;
   Rec: TSampleRecord;
-  O1, O2: Double;
   PlotSec, CsvSec: Double;
   FS: TFormatSettings;
   Disp1, Disp2: Double;
@@ -577,22 +825,16 @@ begin
     if not FSerial.IsOpen then
     begin
       if FLogger.Active then
-      begin
         FLogger.Stop;
-        UpdateRecUi(0.0);
-      end;
       UpdateConnUi;
-      MessageDlg('Связь прервана', FSerial.LastError, mtError, [mbOK], 0);
+      ShowNotice('Связь прервана', FSerial.LastError, mtError);
       Exit;
     end;
 
     if Lines.Count = 0 then
       Exit;
 
-    if not ParseOffsetText(FEditOff1.Text, O1) then O1 := 0.0;
-    if not ParseOffsetText(FEditOff2.Text, O2) then O2 := 0.0;
     FS := InvariantFormatSettings;
-
     for I := 0 to Lines.Count - 1 do
     begin
       if not ParseNanoLine(Lines[I], Rec) then
@@ -605,42 +847,56 @@ begin
       end;
       PlotSec := Cardinal(Rec.BoardMs - FPlotStartMs) / 1000.0;
 
-      if Rec.Status1 = ssOk then
-      begin
-        Disp1 := Rec.T1RawC + O1;
-        FLblT1Val.Caption := FormatFloat('0.00', Disp1, FS) + ' °C';
-        FLblT1Val.Font.Color := clMaroon;
-        FSeries1.AddXY(PlotSec, Disp1);
-        TrimSeriesIfNeeded(FSeries1);
-      end
-      else
+      if Rec.Status1 <> ssOk then
       begin
         FLblT1Val.Caption := 'Ошибка';
         FLblT1Val.Font.Color := clRed;
-      end;
-      FLblT1Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status1);
-
-      if Rec.Status2 = ssOk then
+        FLblT1Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status1);
+      end
+      else if not FOff1Valid then
       begin
-        Disp2 := Rec.T2RawC + O2;
-        FLblT2Val.Caption := FormatFloat('0.00', Disp2, FS) + ' °C';
-        FLblT2Val.Font.Color := clNavy;
-        FSeries2.AddXY(PlotSec, Disp2);
-        TrimSeriesIfNeeded(FSeries2);
+        FLblT1Val.Caption := '? °C';
+        FLblT1Val.Font.Color := clRed;
+        FLblT1Status.Caption := 'Статус: проверьте смещение';
       end
       else
       begin
+        Disp1 := Rec.T1RawC + FOff1Val;
+        FLblT1Val.Caption := FormatFloat('0.00', Disp1, FS) + ' °C';
+        FLblT1Val.Font.Color := clMaroon;
+        FLblT1Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status1);
+        FSeries1.AddXY(PlotSec, Disp1);
+        TrimSeriesIfNeeded(FSeries1);
+      end;
+
+      if Rec.Status2 <> ssOk then
+      begin
         FLblT2Val.Caption := 'Ошибка';
         FLblT2Val.Font.Color := clRed;
+        FLblT2Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status2);
+      end
+      else if not FOff2Valid then
+      begin
+        FLblT2Val.Caption := '? °C';
+        FLblT2Val.Font.Color := clRed;
+        FLblT2Status.Caption := 'Статус: проверьте смещение';
+      end
+      else
+      begin
+        Disp2 := Rec.T2RawC + FOff2Val;
+        FLblT2Val.Caption := FormatFloat('0.00', Disp2, FS) + ' °C';
+        FLblT2Val.Font.Color := clNavy;
+        FLblT2Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status2);
+        FSeries2.AddXY(PlotSec, Disp2);
+        TrimSeriesIfNeeded(FSeries2);
       end;
-      FLblT2Status.Caption := 'Статус: ' + StatusToRuLabel(Rec.Status2);
 
       if FLogger.Active then
       begin
         if not FLogger.AppendSample(Rec, CsvSec) then
         begin
           UpdateRecUi(0.0);
-          MessageDlg('Ошибка записи CSV', FLogger.LastError, mtError, [mbOK], 0);
+          ShowNotice('Ошибка записи CSV', FLogger.LastError, mtError);
         end
         else
           UpdateRecUi(CsvSec);
@@ -658,11 +914,11 @@ begin
   CanClose := True;
   if FLogger.Active then
   begin
-    Ans := MessageDlg(
+    Ans := QuestionDlg(
       'Идёт запись',
       'Запись CSV ещё активна. Остановить запись, сохранить файл и закрыть программу?',
       mtConfirmation,
-      [mbYes, mbNo],
+      [mrYes, 'Остановить и закрыть', mrNo, 'Продолжить запись', 'IsDefault'],
       0
     );
     if Ans <> mrYes then

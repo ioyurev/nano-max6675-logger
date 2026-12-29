@@ -1,13 +1,11 @@
 program nano_logger;
 
-{$mode objfpc}{$H+}{$codepage utf8}
+{$mode objfpc}{$H+}
 
 uses
   Interfaces,
   Forms,
   TAChartLazarusPkg,
-  serial_port,
-  csv_logger,
   main_form;
 
 begin

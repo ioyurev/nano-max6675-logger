@@ -1,6 +1,6 @@
 unit serial_port;
 
-{$mode objfpc}{$H+}{$codepage utf8}
+{$mode objfpc}{$H+}
 
 interface
 

@@ -1,6 +1,6 @@
 unit csv_logger;
 
-{$mode objfpc}{$H+}{$codepage utf8}
+{$mode objfpc}{$H+}
 
 interface
 
@@ -246,6 +246,7 @@ begin
 
   try
     WriteUtf8Line('# format=nano-max6675-csv-v1');
+    WriteUtf8Line('# app=nano-max6675-logger v0.1.0');
     WriteUtf8Line('# started_at=' + FormatDateTime('yyyy-mm-dd hh:nn:ss', Now));
     WriteUtf8Line('# port=' + APortName);
     WriteUtf8Line('# offset_1_c=' + FormatFloat('0.00', FOffset1, FS));

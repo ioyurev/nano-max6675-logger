@@ -17,7 +17,8 @@
       "title": "Nano-MAX6675: документация",
       "patterns": [
         "README.md",
-        "AGENTS.md"
+        "AGENTS.md",
+        "LICENSE"
       ],
       "default": false,
       "description": "Схема подключения Arduino Nano и двух MAX6675, протокол Serial/CSV, команды сборки и инварианты проекта",

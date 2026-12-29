@@ -44,3 +44,19 @@
 - Прошивка (укажите фактический COM-порт вместо `COM3`):
   `arduino-cli upload -p COM3 --fqbn arduino:avr:nano firmware/nano_max6675`
   (для старого bootloader добавьте `:cpu=atmega328old`).
+
+## GUI-клиент (`bin/nano_logger.exe`)
+
+- Сборка: `.\build.cmd` (Lazarus 4.8 / FPC 3.2.2, `i386-win32`, без внешних DLL).
+- Настройки (`Port`, `SaveDir`, `Offset1`, `Offset2`) сохраняются портативно в
+  `nano_logger.ini` рядом с `.exe` (если папка доступна для записи).
+- В окне доступны выбор папки (`Выбрать папку...`) и файла (`Выбрать файл...`),
+  кнопки `Автомасштаб` и `Очистить график`, валидация смещений и меню
+  `Справка → О программе...`.
+
+## Репозитории и лицензия
+
+- GitHub: <https://github.com/ioyurev/nano-max6675-logger>
+- GitFlic: <https://gitflic.ru/project/i-o-yurev/nano-max6675-logger>
+- Лицензия: **MIT** (см. [LICENSE](LICENSE)), автор: Юрьев Илья Олегович
+  (<i.o.yurev@yandex.ru>).
