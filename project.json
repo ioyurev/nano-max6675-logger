@@ -1,0 +1,73 @@
+{
+  "title": "Nano MAX6675 Logger — запись двух термопар типа K (Arduino Nano + WinXP GUI)",
+  "priority_patterns": [
+    "README.md",
+    "AGENTS.md",
+    "firmware/nano_max6675/nano_max6675.ino"
+  ],
+  "always_ignore": [
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".claude/**",
+    ".vscode/**"
+  ],
+  "categories": [
+    {
+      "id": "docs",
+      "title": "Nano-MAX6675: документация",
+      "patterns": [
+        "README.md",
+        "AGENTS.md"
+      ],
+      "default": false,
+      "description": "Схема подключения Arduino Nano и двух MAX6675, протокол Serial/CSV, команды сборки и инварианты проекта",
+      "tags": [
+        "project",
+        "docs"
+      ]
+    },
+    {
+      "id": "firmware",
+      "title": "Nano-MAX6675: прошивка Arduino Nano",
+      "patterns": [
+        "firmware/**/*.ino"
+      ],
+      "default": false,
+      "description": "Скетч опроса двух модулей MAX6675 по аппаратному SPI (250 мс, контроль OPEN и NO_COMM)",
+      "tags": [
+        "project",
+        "programming"
+      ]
+    },
+    {
+      "id": "app",
+      "title": "Nano-MAX6675: GUI-приложение Lazarus (WinXP x86)",
+      "patterns": [
+        "app/*.lpr",
+        "app/*.lpi",
+        "app/*.pas"
+      ],
+      "default": false,
+      "description": "32-битный клиент Win32/LCL + TAChart для чтения COM-порта, графика двух каналов, записи CSV и сохранения .ini",
+      "tags": [
+        "project",
+        "programming"
+      ]
+    },
+    {
+      "id": "build",
+      "title": "Nano-MAX6675: сборка и конфигурация репозитория",
+      "patterns": [
+        "build.cmd",
+        ".gitignore",
+        ".gitattributes"
+      ],
+      "default": false,
+      "description": "Скрипт сборки Lazarus, правила игнорирования артефактов сборки/настроек и окончаний строк",
+      "tags": [
+        "project",
+        "config"
+      ]
+    }
+  ]
+}

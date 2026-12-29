@@ -1,0 +1,21 @@
+# Сборка Arduino и Lazarus / FPC
+bin/
+lib/
+backup/
+*.exe
+*.o
+*.ppu
+*.a
+*.compiled
+*.res
+*.lps
+*.bak
+
+# Локальные настройки и логи рантайма
+*.ini
+logs/
+*.csv
+
+# Служебные каталоги инструментов
+.claude/
+.vscode/
